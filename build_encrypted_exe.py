@@ -323,6 +323,7 @@ def build(
     hidden_imports: Iterable[str] = (),
     pyarmor_options: Iterable[str] = (),
     icon: Path | None = None,
+    runtime_tmpdir: str | None = None,
     keep_work: bool = False,
     log: Callable[[str], None] = print,
 ) -> BuildResult:
@@ -366,6 +367,7 @@ def build(
         write_log(f"入口: {entry}")
         write_log(f"输出: {output_exe}")
         write_log(f"窗口模式: {'控制台' if console else '无控制台'}")
+        write_log(f"解压目录: {runtime_tmpdir or '系统临时目录'}")
         write_log(f"PyArmor: {_distribution_version('pyarmor')}")
         write_log(f"PyInstaller: {_distribution_version('pyinstaller')}")
         write_log("=" * 72)
@@ -382,6 +384,11 @@ def build(
                 pyi_options.extend(["--hidden-import", module.strip()])
         if icon is not None:
             pyi_options.extend(["--icon", str(icon)])
+        if runtime_tmpdir:
+            # Relative values are resolved against the current working directory
+            # by PyInstaller's bootloader.  "." therefore means "extract next to
+            # the working directory", which avoids a broken/restricted %TEMP%.
+            pyi_options.extend(["--runtime-tmpdir", runtime_tmpdir])
 
         # PyArmor reads this local setting (written under work_dir/.pyarmor)
         # and forwards the options to both PyInstaller analysis and packing.
@@ -443,6 +450,7 @@ def build(
             "collect_all": _auto_collect_all(entry, collect_all),
             "hidden_imports": [item for item in hidden_imports if item.strip()],
             "pyarmor_options": [item for item in pyarmor_options if item.strip()],
+            "runtime_tmpdir": runtime_tmpdir,
             "pyarmor_version": _distribution_version("pyarmor"),
             "pyinstaller_version": _distribution_version("pyinstaller"),
             "plaintext_scan": {
@@ -516,6 +524,7 @@ def self_test(log: Callable[[str], None] = print) -> None:
             build_root=temp_root / "work",
             console=True,
             collect_all=[],
+            runtime_tmpdir=".",
             keep_work=True,
             log=log,
         )
@@ -590,6 +599,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--icon", type=Path, help="可选 .ico 图标")
     parser.add_argument(
+        "--runtime-tmpdir",
+        metavar="PATH",
+        help=(
+            "指定单文件 exe 的解压目录；相对路径基于启动时的工作目录。"
+            " 用 '.' 可绕开受限或不可写的 %%TEMP%%"
+        ),
+    )
+    parser.add_argument(
         "--console",
         action="store_true",
         help="保留控制台窗口，便于查看错误（默认无控制台）",
@@ -660,6 +677,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             hidden_imports=args.hidden_import,
             pyarmor_options=args.pyarmor_option,
             icon=args.icon,
+            runtime_tmpdir=args.runtime_tmpdir,
             keep_work=args.keep_work,
         )
         return 0
